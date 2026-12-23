@@ -8,7 +8,7 @@ const TEXT = {
     review: 'Review order', yourOrder: 'Your order', close: 'Close',
     name: 'Name', pin: 'PIN (you find it in the group chat)', notes: 'Notes',
     notesHint: 'Allergies, or anything the kitchen should know',
-    send: 'Send order', sending: 'Sending…', replace: 'Replace that order', ok: 'OK',
+    send: 'Send order', sending: 'Sending…', ok: 'OK',
     done: 'Thanks, {name}!', doneBody: 'Your order has been received. To change it, edit the quantities and send again: the new order replaces the old one.',
     portion: '1 portion', portions: '{n} portions', pcs: '{n} pcs', limited: 'limited quantity',
     add: 'Add {dish}', remove: 'Remove one {dish}',
@@ -16,7 +16,7 @@ const TEXT = {
     demo: 'Demo: orders stay in this browser.', demoRecap: 'Show recap', recap: 'Recap', noOrders: 'No orders yet.',
     e_name: 'Write your name.', e_nopin: 'Write the PIN.', e_empty: 'Your order is empty.',
     e_pin: 'Wrong PIN.', e_closed: 'Orders are closed. Write in the group chat.',
-    e_exists: 'There is already an order under this name. If it is yours, replace it. Otherwise add your surname.',
+    e_exists: 'There is already an order under this name. If it is yours, change it from the phone and browser you sent it with, or write in the group chat. Otherwise add your surname.',
     e_full: 'Too many orders. Write in the group chat.', e_invalid: 'The order was not accepted. Reload the page and try again.',
     e_network: 'The order was not confirmed. Check your connection and send it again: it will not be counted twice.',
   },
@@ -27,7 +27,7 @@ const TEXT = {
     review: "Rivedi l'ordine", yourOrder: 'Il tuo ordine', close: 'Chiudi',
     name: 'Nome', pin: 'PIN (lo trovi nel gruppo)', notes: 'Note',
     notesHint: 'Allergie o altro che la cucina deve sapere',
-    send: "Invia l'ordine", sending: 'Invio in corso…', replace: "Sostituisci quell'ordine", ok: 'OK',
+    send: "Invia l'ordine", sending: 'Invio in corso…', ok: 'OK',
     done: 'Grazie, {name}!', doneBody: "Il tuo ordine è arrivato. Per cambiarlo modifica le quantità e invia di nuovo: il nuovo ordine sostituisce il vecchio.",
     portion: '1 porzione', portions: '{n} porzioni', pcs: '{n} pz', limited: 'quantità limitata',
     add: 'Aggiungi {dish}', remove: 'Togli un {dish}',
@@ -35,7 +35,7 @@ const TEXT = {
     demo: 'Prova: gli ordini restano in questo browser.', demoRecap: 'Mostra il riepilogo', recap: 'Riepilogo', noOrders: 'Ancora nessun ordine.',
     e_name: 'Scrivi il tuo nome.', e_nopin: 'Scrivi il PIN.', e_empty: "L'ordine è vuoto.",
     e_pin: 'PIN sbagliato.', e_closed: 'Gli ordini sono chiusi. Scrivi nel gruppo.',
-    e_exists: "C'è già un ordine con questo nome. Se è il tuo, sostituiscilo. Altrimenti aggiungi il cognome.",
+    e_exists: "C'è già un ordine con questo nome. Se è il tuo, modificalo dal telefono e dal browser con cui l'hai inviato, o scrivi nel gruppo. Altrimenti aggiungi il cognome.",
     e_full: 'Troppi ordini. Scrivi nel gruppo.', e_invalid: "L'ordine non è stato accettato. Ricarica la pagina e riprova.",
     e_network: "L'ordine non è stato confermato. Controlla la connessione e invialo di nuovo: non verrà contato due volte.",
   },
@@ -234,14 +234,13 @@ if (linkPin) store.set('pin', linkPin);
 $('pin').value = store.get('pin', '');
 $('pinRow').hidden = Boolean($('pin').value);
 
-function say(message, canReplace = false) {
+function say(message) {
   $('msg').textContent = message;
-  $('replace').hidden = !canReplace;
 }
 
-async function send(replace) {
+async function send() {
   const order = {
-    id: orderId, replace, pin: $('pin').value.trim(),
+    id: orderId, pin: $('pin').value.trim(),
     name: $('name').value.trim().replace(/\s+/g, ' '), notes: $('notes').value.trim(),
     items: tidyLines().map(l => (l.w ? [l.c, l.n, l.w] : [l.c, l.n])),
   };
@@ -271,7 +270,7 @@ async function send(replace) {
     return;
   }
   if (result.error === 'pin') { $('pinRow').hidden = false; $('pin').focus(); }
-  say(t(TEXT.en['e_' + result.error] ? 'e_' + result.error : 'e_invalid'), result.error === 'exists');
+  say(t(TEXT.en['e_' + result.error] ? 'e_' + result.error : 'e_invalid'));
 }
 
 // A plain text body avoids the CORS preflight, which Apps Script cannot answer.
@@ -279,15 +278,13 @@ async function post(order) {
   const response = await fetch(window.API_URL, { method: 'POST', body: JSON.stringify(order), signal: AbortSignal.timeout(30000) });
   return response.json();
 }
-$('form').onsubmit = event => { event.preventDefault(); send(false); };
-$('replace').onclick = () => send(true);
+$('form').onsubmit = event => { event.preventDefault(); send(); };
 
 /* Demo, only while API_URL is empty: same rules as Code.gs, except that any PIN is accepted */
 function demoSave(order) {
   const orders = store.get('demo', []);
-  const same = orders.find(o => o.id !== order.id && plain(o.name) === plain(order.name));
-  if (same && !order.replace) return { error: 'exists' };
-  store.set('demo', [...orders.filter(o => o !== same && o.id !== order.id), order]);
+  if (orders.some(o => o.id !== order.id && plain(o.name) === plain(order.name))) return { error: 'exists' };
+  store.set('demo', [...orders.filter(o => o.id !== order.id), order]);
   return { ok: true };
 }
 $('demo').hidden = Boolean(window.API_URL);
