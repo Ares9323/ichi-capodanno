@@ -3,7 +3,7 @@
 const TEXT = {
   en: {
     title: "New Year's Eve at Ichi",
-    intro: 'Pick what you want to eat, add your name and send. The restaurant will get everything ready in advance.',
+    intro: 'Pick what you want to eat, add your name and send. To leave out an ingredient, open the order review.',
     search: 'Search a dish or an ingredient', noResults: 'No dish found.',
     review: 'Review order', yourOrder: 'Your order', close: 'Close',
     name: 'Name', pin: 'PIN (you find it in the group chat)', notes: 'Notes',
@@ -12,6 +12,7 @@ const TEXT = {
     done: 'Thanks, {name}!', doneBody: 'Your order has been received. To change it, edit the quantities and send again: the new order replaces the old one.',
     portion: '1 portion', portions: '{n} portions', pcs: '{n} pcs', limited: 'limited quantity',
     add: 'Add {dish}', remove: 'Remove one {dish}',
+    split: 'Leave something out', without: 'without', withoutHint: 'e.g. avocado', withoutFor: '{dish}, without',
     demo: 'Demo: orders stay in this browser.', demoRecap: 'Show recap', recap: 'Recap', noOrders: 'No orders yet.',
     e_name: 'Write your name.', e_nopin: 'Write the PIN.', e_empty: 'Your order is empty.',
     e_pin: 'Wrong PIN.', e_closed: 'Orders are closed. Write in the group chat.',
@@ -21,7 +22,7 @@ const TEXT = {
   },
   it: {
     title: 'Capodanno da Ichi',
-    intro: 'Scegli cosa vuoi mangiare, scrivi il tuo nome e invia. Il ristorante preparerà tutto in anticipo.',
+    intro: 'Scegli cosa vuoi mangiare, scrivi il tuo nome e invia. Per togliere un ingrediente tocca "Rivedi l\'ordine".',
     search: 'Cerca un piatto o un ingrediente', noResults: 'Nessun piatto trovato.',
     review: "Rivedi l'ordine", yourOrder: 'Il tuo ordine', close: 'Chiudi',
     name: 'Nome', pin: 'PIN (lo trovi nel gruppo)', notes: 'Note',
@@ -30,6 +31,7 @@ const TEXT = {
     done: 'Grazie, {name}!', doneBody: "Il tuo ordine è arrivato. Per cambiarlo modifica le quantità e invia di nuovo: il nuovo ordine sostituisce il vecchio.",
     portion: '1 porzione', portions: '{n} porzioni', pcs: '{n} pz', limited: 'quantità limitata',
     add: 'Aggiungi {dish}', remove: 'Togli un {dish}',
+    split: 'Togli un ingrediente', without: 'senza', withoutHint: 'es. avocado', withoutFor: '{dish}, senza',
     demo: 'Prova: gli ordini restano in questo browser.', demoRecap: 'Mostra il riepilogo', recap: 'Riepilogo', noOrders: 'Ancora nessun ordine.',
     e_name: 'Scrivi il tuo nome.', e_nopin: 'Scrivi il PIN.', e_empty: "L'ordine è vuoto.",
     e_pin: 'PIN sbagliato.', e_closed: 'Gli ordini sono chiusi. Scrivi nel gruppo.',
@@ -38,10 +40,11 @@ const TEXT = {
     e_network: "L'ordine non è stato confermato. Controlla la connessione e invialo di nuovo: non verrà contato due volte.",
   },
 };
-const lang = (navigator.language || 'en').toLowerCase().startsWith('it') ? 'it' : 'en';
+const lang = 'it'; // always Italian, whatever the browser language
 const t = (key, vars = {}) => (TEXT[lang][key] ?? TEXT.en[key]).replace(/\{(\w+)\}/g, (_, v) => vars[v]);
 
-const MAX_QTY = 10; // same limit in Code.gs
+const MAX_QTY = 10; // per dish, variations included. Same limit in Code.gs
+const MAX_WITHOUT = 40; // same limit in Code.gs
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...children) => {
   const node = Object.assign(document.createElement(tag), props);
@@ -55,7 +58,9 @@ const store = {
 
 const dishes = new Map(MENU.flatMap(group => group.items.map(dish => [dish.c, dish])));
 const saved = store.get('draft', {});
-const qty = new Map(Object.entries(saved.qty || {}).map(([c, n]) => [Number(c), n]).filter(([c]) => dishes.has(c)));
+// One line per dish and variation: c code, n portions, w ingredients to leave out ('' = as in the menu).
+let lines = (saved.lines || []).filter(l => dishes.has(l.c));
+const portions = code => lines.reduce((sum, l) => sum + (l.c === code ? l.n : 0), 0);
 // Identifies this browser's order, so sending again updates it instead of adding another one.
 const orderId = store.get('id') || Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
 store.set('id', orderId);
@@ -70,38 +75,51 @@ $('search').ariaLabel = t('search');
 /* Menu */
 const steppers = []; // every quantity control on screen, menu and dialog
 
-function stepper(dish, row) {
+// Without a line the control counts the whole dish: + adds a plain portion, − removes the plain ones first.
+function stepper(dish, row, line) {
   const out = el('output');
   const minus = el('button', { type: 'button', className: 'minus', textContent: '−', ariaLabel: t('remove', { dish: dish.n }) });
   const plus = el('button', { type: 'button', className: 'plus', textContent: '+', ariaLabel: t('add', { dish: dish.n }) });
-  minus.onclick = () => { change(dish.c, -1); if (!qty.has(dish.c) && row.isConnected) plus.focus(); };
-  plus.onclick = () => change(dish.c, 1);
-  steppers.push({ code: dish.c, row, out, plus });
+  const plainLine = () => lines.find(l => l.c === dish.c && !l.w);
+  minus.onclick = () => {
+    change(line || plainLine() || lines.findLast(l => l.c === dish.c), -1);
+    if (line && !line.n) return drawLines();
+    if (!portions(dish.c)) plus.focus();
+  };
+  plus.onclick = () => change(line || plainLine() || addLine(dish.c), 1);
+  steppers.push({ code: dish.c, row, out, plus, line });
   return el('div', { className: 'qty' }, minus, out, plus);
 }
 
-function change(code, step) {
-  const n = Math.min(MAX_QTY, Math.max(0, (qty.get(code) || 0) + step));
-  if (n) qty.set(code, n); else qty.delete(code);
+function addLine(c, n = 0, w = '') {
+  const line = { c, n, w };
+  lines.push(line);
+  return line;
+}
+
+function change(line, step) {
+  if (step > 0 && portions(line.c) >= MAX_QTY) return;
+  line.n += step;
+  lines = lines.filter(l => l.n > 0);
   saveDraft();
   refresh();
 }
 
 function refresh() {
-  for (const { code, row, out, plus } of steppers) {
-    const n = qty.get(code) || 0;
-    row.classList.toggle('has', n > 0);
-    out.textContent = n;
-    plus.disabled = n >= MAX_QTY;
+  for (const { code, row, out, plus, line } of steppers) {
+    const all = portions(code);
+    row.classList.toggle('has', all > 0);
+    out.textContent = line ? line.n : all;
+    plus.disabled = all >= MAX_QTY;
   }
-  const total = [...qty.values()].reduce((a, b) => a + b, 0);
+  const total = lines.reduce((sum, l) => sum + l.n, 0);
   $('cart').hidden = !total;
   $('cartCount').textContent = total === 1 ? t('portion') : t('portions', { n: total });
   $('send').disabled = !total;
 }
 
 function saveDraft() {
-  store.set('draft', { qty: Object.fromEntries(qty), name: $('name').value, notes: $('notes').value });
+  store.set('draft', { lines, name: $('name').value, notes: $('notes').value });
 }
 
 const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -151,17 +169,56 @@ const spy = new IntersectionObserver(entries => {
 document.querySelectorAll('main section').forEach(s => spy.observe(s));
 
 /* Order */
-const inMenuOrder = () => [...dishes.values()].filter(d => qty.has(d.c));
+const codes = [...dishes.keys()];
+const cleanWithout = w => w.trim().replace(/\s+/g, ' ').replace(/^(senza|without)( |$)/i, '');
 
-$('review').onclick = () => {
-  const inMenu = rows.length;
-  steppers.length = inMenu; // drop the controls of the previous dialog
-  $('lines').replaceChildren(...inMenuOrder().map(dish => {
+/** Lines in menu order, plain ones first. The same variation written twice becomes one line. */
+function tidyLines() {
+  const merged = new Map();
+  for (const { c, n, w } of lines) {
+    const without = cleanWithout(w);
+    const key = c + '|' + plain(without);
+    if (merged.has(key)) merged.get(key).n += n; else merged.set(key, { c, n, w: without });
+  }
+  return [...merged.values()].sort((a, b) => codes.indexOf(a.c) - codes.indexOf(b.c) || Boolean(a.w) - Boolean(b.w));
+}
+
+function drawLines(focusOn) {
+  steppers.length = rows.length; // drop the controls of the previous drawing
+  let focus;
+  $('lines').replaceChildren(...lines.map(line => {
+    const dish = dishes.get(line.c);
     const row = el('li', { className: 'dish-line' });
-    row.append(el('span', {}, el('span', { className: 'code', textContent: dish.c }), dish.n), stepper(dish, row));
+    const what = el('div', {}, el('span', { className: 'code', textContent: dish.c }), dish.n);
+    if (line.w || line === focusOn) {
+      const input = el('input', { value: line.w, maxLength: MAX_WITHOUT, placeholder: t('withoutHint'), ariaLabel: t('withoutFor', { dish: dish.n }), autocomplete: 'off' });
+      input.oninput = () => { line.w = input.value; saveDraft(); };
+      input.onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); input.blur(); } };
+      what.append(el('div', { className: 'without' }, t('without'), input));
+      if (line === focusOn) focus = input;
+    } else {
+      const split = el('button', { type: 'button', className: 'split', textContent: t('split'), ariaLabel: `${t('split')}: ${dish.n}` });
+      // One portion moves to the variation. The steppers do the rest.
+      split.onclick = () => {
+        const variation = { c: line.c, n: 1, w: '' };
+        line.n -= 1;
+        lines.splice(lines.indexOf(line) + 1, 0, variation);
+        lines = lines.filter(l => l.n > 0);
+        saveDraft();
+        drawLines(variation);
+      };
+      what.append(split);
+    }
+    row.append(what, stepper(dish, row, line));
     return row;
   }));
   refresh();
+  focus?.focus();
+}
+
+$('review').onclick = () => {
+  lines = tidyLines();
+  drawLines();
   say('');
   $('order').showModal();
 };
@@ -186,7 +243,7 @@ async function send(replace) {
   const order = {
     id: orderId, replace, pin: $('pin').value.trim(),
     name: $('name').value.trim().replace(/\s+/g, ' '), notes: $('notes').value.trim(),
-    items: inMenuOrder().map(d => [d.c, qty.get(d.c)]),
+    items: tidyLines().map(l => (l.w ? [l.c, l.n, l.w] : [l.c, l.n])),
   };
   if (!order.items.length) return say(t('e_empty'));
   if (!order.name) { say(t('e_name')); return $('name').focus(); }
@@ -208,7 +265,7 @@ async function send(replace) {
     store.set('pin', order.pin);
     $('pinRow').hidden = true;
     $('doneTitle').textContent = t('done', { name: order.name });
-    $('doneLines').replaceChildren(...order.items.map(([c, n]) => el('li', {}, `${c} ${dishes.get(c).n}`, el('b', { textContent: '×' + n }))));
+    $('doneLines').replaceChildren(...order.items.map(([c, n, w]) => el('li', {}, `${c} ${dishes.get(c).n}${w ? ` (${t('without')} ${w})` : ''}`, el('b', { textContent: '×' + n }))));
     $('order').close();
     $('done').showModal();
     return;
@@ -236,14 +293,19 @@ function demoSave(order) {
 $('demo').hidden = Boolean(window.API_URL);
 $('demoRecap').onclick = () => {
   const orders = store.get('demo', []);
-  const lines = [...dishes.values()].map(d => {
-    const who = orders.flatMap(o => o.items.filter(([c]) => c === d.c).map(([, n]) => ({ name: o.name, n })));
-    return who.length && el('li', {},
-      el('span', {}, `${d.c} ${d.n}`, el('div', { className: 'who', textContent: who.map(w => `${w.name} ×${w.n}`).join(', ') })),
-      el('b', { textContent: who.reduce((a, w) => a + w.n, 0) }));
-  }).filter(Boolean);
+  const recap = new Map(); // dish and variation: who wants it
+  for (const o of orders) for (const [c, n, w = ''] of o.items) {
+    const key = c + '|' + plain(w);
+    if (!recap.has(key)) recap.set(key, { c, w, who: [] });
+    recap.get(key).who.push({ name: o.name, n });
+  }
+  const found = [...recap.values()]
+    .sort((a, b) => codes.indexOf(a.c) - codes.indexOf(b.c) || Boolean(a.w) - Boolean(b.w))
+    .map(({ c, w, who }) => el('li', {},
+      el('span', {}, `${c} ${dishes.get(c).n}${w ? ` (${t('without')} ${w})` : ''}`, el('div', { className: 'who', textContent: who.map(p => `${p.name} ×${p.n}`).join(', ') })),
+      el('b', { textContent: who.reduce((sum, p) => sum + p.n, 0) })));
   const notes = orders.filter(o => o.notes).map(o => el('p', { textContent: `${o.name}: ${o.notes}` }));
-  $('recapBody').replaceChildren(...(lines.length ? [el('ul', {}, ...lines), ...notes] : [el('p', { textContent: t('noOrders') })]));
+  $('recapBody').replaceChildren(...(found.length ? [el('ul', {}, ...found), ...notes] : [el('p', { textContent: t('noOrders') })]));
   $('recap').showModal();
 };
 
