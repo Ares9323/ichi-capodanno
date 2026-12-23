@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0b0d10">
+<title>Ichi · New Year's Eve</title>
+<link rel="icon" href="img/logo.webp">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<p id="demo" class="demo" hidden><span data-t="demo"></span> <button type="button" id="demoRecap" data-t="demoRecap"></button></p>
+
+<header class="hero">
+  <img src="img/logo.webp" alt="Ichi" width="184" height="173">
+  <h1 data-t="title"></h1>
+  <p data-t="intro"></p>
+</header>
+
+<div class="bar">
+  <input id="search" type="search" autocomplete="off" data-tp="search">
+  <nav id="nav"></nav>
+</div>
+
+<main id="menu"></main>
+<p id="empty" class="empty" data-t="noResults" hidden></p>
+
+<div class="cart" id="cart" hidden>
+  <span id="cartCount" aria-live="polite"></span>
+  <button type="button" class="primary" id="review" data-t="review"></button>
+</div>
+
+<dialog id="order" aria-labelledby="orderTitle">
+  <form id="form" novalidate>
+    <header><h2 id="orderTitle" data-t="yourOrder"></h2><button type="button" class="close" data-close data-ta="close">×</button></header>
+    <ul id="lines"></ul>
+    <label><span data-t="name"></span><input id="name" maxlength="40" autocomplete="name" required></label>
+    <label id="pinRow"><span data-t="pin"></span><input id="pin" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+    <label><span data-t="notes"></span><textarea id="notes" maxlength="300" rows="2" data-tp="notesHint"></textarea></label>
+    <p id="msg" class="msg" role="alert"></p>
+    <div class="actions">
+      <button type="button" id="replace" class="ghost" data-t="replace" hidden></button>
+      <button class="primary" id="send" data-t="send"></button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="done" aria-labelledby="doneTitle">
+  <h2 id="doneTitle"></h2>
+  <p data-t="doneBody"></p>
+  <ul id="doneLines"></ul>
+  <div class="actions"><button type="button" class="primary" data-close data-t="ok"></button></div>
+</dialog>
+
+<dialog id="recap" aria-labelledby="recapTitle">
+  <header><h2 id="recapTitle" data-t="recap"></h2><button type="button" class="close" data-close data-ta="close">×</button></header>
+  <div id="recapBody"></div>
+</dialog>
+
+<script src="config.js"></script>
+<script src="menu.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
